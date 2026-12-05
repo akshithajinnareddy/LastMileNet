@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from clustering import cluster_requests
 from fastapi.middleware.cors import CORSMiddleware
 from schemas import OptimizeRequest, OptimizeResponse
 from simulation import get_scenario
