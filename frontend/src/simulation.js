@@ -36,6 +36,7 @@ export function buildRequest(scenario) {
 
   return {
     corridor: 'Pattanagere-Kengeri',
+    station: scenario.station,
     simulation_duration_minutes: 60,
     fleet_size: Number(scenario.fleet),
     vehicle_capacity: Number(scenario.seats),
@@ -124,7 +125,8 @@ export async function runLive(request) {
   const data = await response.json().catch(() => null)
   const summary = data?.summary
   const validSummary = summary && [summary.total_demand, summary.passengers_served,
-    summary.average_wait_minutes, summary.vehicles_used].every(nonnegative)
+    summary.vehicles_used].every(nonnegative) &&
+    (summary.average_wait_minutes === null || nonnegative(summary.average_wait_minutes))
   const validRoutes = Array.isArray(data?.routes) && data.routes.every(route =>
     typeof route?.vehicle_id === 'string' && nonnegative(route.passenger_count) &&
     Array.isArray(route.stop_ids) && Array.isArray(route.coordinates) &&

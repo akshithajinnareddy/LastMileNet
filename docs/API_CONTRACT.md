@@ -1,6 +1,6 @@
 # Simulation API Contract
 
-The simulation endpoint is a shared interface for the frontend and backend. The endpoint implementation is not part of this scaffold yet. Models are mirrored in `backend/schemas.py`.
+The simulation endpoint is a shared interface for the frontend and backend. Models are in `backend/schemas.py`.
 
 ## Request
 
@@ -11,21 +11,22 @@ Content type: `application/json`
 ```json
 {
   "corridor": "Pattanagere-Kengeri",
+  "station": "pattanagere-metro",
   "simulation_duration_minutes": 60,
-  "fleet_size": 5,
+  "fleet_size": 1,
   "vehicle_capacity": 12,
   "demand_points": [
     {
-      "stop_id": "pattanagere-metro",
-      "latitude": 12.9197,
-      "longitude": 77.4992,
+      "stop_id": "rv-college",
+      "latitude": 12.9251,
+      "longitude": 77.4964,
       "expected_passengers": 18
     }
   ]
 }
 ```
 
-`corridor` is optional and defaults to `Pattanagere-Kengeri`. Duration defaults to 60 minutes and must be from 1 to 240; fleet size defaults to 5 and must be from 1 to 100; vehicle capacity defaults to 12 and must be from 1 to 100. At least one demand point is required. Coordinates use decimal latitude/longitude; passenger counts cannot be negative.
+`corridor` is optional and defaults to `Pattanagere-Kengeri`. `station` selects `pattanagere-metro` (the default) or `kengeri-metro` as the zero-demand depot. Duration defaults to 60 minutes and accepts 1–240. Fleet size defaults to 5 and capacity defaults to 12. Each accepts 1–100. Provide 1–100 demand points using decimal coordinates and nonnegative passenger counts.
 
 ## Successful response
 
@@ -34,19 +35,22 @@ Status: `200 OK`
 ```json
 {
   "simulation_id": "sim-001",
-  "status": "completed",
+  "status": "partial",
   "created_at": "2026-12-05T10:30:00Z",
   "summary": {
     "total_demand": 18,
-    "passengers_served": 18,
-    "average_wait_minutes": 7.5,
-    "vehicles_used": 2
+    "passengers_served": 12,
+    "passengers_unserved": 6,
+    "average_wait_minutes": null,
+    "vehicles_used": 1
   },
   "routes": [
     {
       "vehicle_id": "shuttle-1",
-      "stop_ids": ["pattanagere-metro"],
+      "stop_ids": ["rv-college"],
       "coordinates": [
+        {"latitude": 12.9197, "longitude": 77.4992},
+        {"latitude": 12.9251, "longitude": 77.4964},
         {"latitude": 12.9197, "longitude": 77.4992}
       ],
       "passenger_count": 12
@@ -55,8 +59,12 @@ Status: `200 OK`
 }
 ```
 
-The response contains a UTC ISO-8601 timestamp. Each route's coordinates are ordered along the planned route and can be drawn by the map. The summary describes the complete simulation, not an individual vehicle.
+The response contains a UTC timestamp. Routes start and end at the selected station. Demand can be split across shuttles, and limited seats are filled in input order. The endpoint plans one trip per used shuttle from aggregate demand, so `average_wait_minutes` is `null` because the inputs have no passenger arrival times.
+
+Status is `completed` when all demand is allocated and `partial` when some riders exceed fleet capacity. The API reports `infeasible`, `solver_timeout`, or `solver_failed` when it cannot produce a plan. `passengers_served` counts assigned riders. Served plus unserved always equals total demand.
+
+`POST /optimize` retains its existing `scenario`, `clusters`, `routes`, and `summary` fields and adds `status` and served/unserved counts. It accepts `station`, `max_shuttles`, and `shuttle_capacity`. If `max_shuttles` is omitted, the scenario's fleet default applies. This endpoint uses the mock passenger generator and DBSCAN.
 
 ## Validation errors
 
-Invalid request fields return FastAPI's standard `422 Unprocessable Entity` response, with a `detail` array identifying validation errors. The eventual implementation should keep this behavior unless frontend and backend contributors agree to update the contract together.
+Invalid request fields return FastAPI's standard `422 Unprocessable Entity` response, with a `detail` array identifying validation errors.

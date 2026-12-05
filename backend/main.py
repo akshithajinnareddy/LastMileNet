@@ -1,51 +1,80 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from schemas import OptimizeRequest, OptimizeResponse
-from simulation import get_scenario
-from clustering import cluster_requests
-from optimizer import solve_routes
-from mock_data import generate_mock_requests
+
+if __package__:
+    from . import schemas
+    from .clustering import cluster_requests
+    from .mock_data import generate_mock_requests
+    from .optimizer import plan_routes
+    from .simulation import get_scenario
+else:
+    import schemas
+    from clustering import cluster_requests
+    from mock_data import generate_mock_requests
+    from optimizer import plan_routes
+    from simulation import get_scenario
 
 app = FastAPI(title="LastMileNet")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"], 
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
-@app.post("/optimize", response_model=OptimizeResponse)
-def optimize(req: OptimizeRequest):
-    # 1. Get scenario config (normal/peak/rainfall)
+
+@app.post("/optimize", response_model=schemas.OptimizeResponse)
+def optimize(req: schemas.OptimizeRequest):
     config = get_scenario(req.scenario)
-    
-    # 2. Generate 60 passengers (using the function from mock_data.py)
     passengers = generate_mock_requests(count=60)
-    
-    # 3. Run DBSCAN to group passengers into clusters
     clusters = cluster_requests(passengers)
-    
-    # 4. Run OR-Tools to generate routes
-    routes = solve_routes(
-        clusters=clusters, 
-        num_vehicles=config["max_shuttles"], 
-        capacity=req.shuttle_capacity, 
-        traffic_multiplier=config["traffic_multiplier"]
-    )
-    
-    # 5. Return the response
+    fleet_size = req.max_shuttles if req.max_shuttles is not None else config["max_shuttles"]
+    plan = plan_routes(clusters, fleet_size, req.shuttle_capacity, config["traffic_multiplier"],
+                       schemas.STATION_COORDINATES[req.station])
+    served = sum(route["load"] for route in plan.routes)
     return {
         "scenario": req.scenario,
+        "status": plan.status,
         "clusters": clusters,
-        "routes": routes,
+        "routes": plan.routes,
         "summary": {
-            "shuttles_used": len(routes), 
+            "shuttles_used": len(plan.routes),
             "total_passengers": len(passengers),
-            "traffic_multiplier": config["traffic_multiplier"]
-        }
+            "passengers_served": served,
+            "passengers_unserved": len(passengers) - served,
+            "traffic_multiplier": config["traffic_multiplier"],
+        },
+    }
+
+
+@app.post("/api/simulations", response_model=schemas.SimulationResponse)
+def run_simulation(req: schemas.SimulationRequest):
+    depot = schemas.STATION_COORDINATES[req.station]
+    demand = [{
+        "cluster_id": point.stop_id,
+        "center": (point.latitude, point.longitude),
+        "passengers": point.expected_passengers,
+    } for point in req.demand_points]
+    plan = plan_routes(demand, req.fleet_size, req.vehicle_capacity, 1.0, depot)
+    total = sum(point.expected_passengers for point in req.demand_points)
+    served = sum(route["load"] for route in plan.routes)
+    return {
+        "simulation_id": str(uuid4()),
+        "created_at": datetime.now(timezone.utc),
+        "status": plan.status,
+        "summary": {
+            "total_demand": total,
+            "passengers_served": served,
+            "passengers_unserved": total - served,
+            "vehicles_used": len(plan.routes),
+        },
+        "routes": [{
+            "vehicle_id": route["shuttle_id"],
+            "stop_ids": route["stop_ids"],
+            "coordinates": [{"latitude": lat, "longitude": lon} for lat, lon in (depot, *route["stops"], depot)],
+            "passenger_count": route["load"],
+        } for route in plan.routes],
     }
