@@ -146,6 +146,7 @@ def solve_routes(
     transit_callback_index = routing.RegisterTransitCallback(distance_callback)
     routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
 
+    # 3. Create demand callback for shuttle capacity constraints
     def demand_callback(from_index):
         from_node = manager.IndexToNode(from_index)
         return route_nodes[from_node]["passengers"]
@@ -163,9 +164,12 @@ def solve_routes(
     search_parameters = pywrapcp.DefaultRoutingSearchParameters()
     search_parameters.first_solution_strategy = (
         routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC)
+    search_parameters.time_limit.seconds = 5
 
+    # 5. Solve the routing problem
     solution = routing.SolveWithParameters(search_parameters)
 
+    # 6. Format output
     routes = []
     if solution:
         for vehicle_id in range(num_vehicles):

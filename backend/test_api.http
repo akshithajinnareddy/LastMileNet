@@ -2,7 +2,7 @@ POST http://127.0.0.1:8000/optimize
 Content-Type: application/json
 
 {
-  "scenario": "peak",
-  "max_shuttles": 4,
-  "shuttle_capacity": 35
+  "scenario": "normal",
+  "max_shuttles": 5,
+  "shuttle_capacity": 50
 }
