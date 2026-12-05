@@ -1,8 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from schemas import OptimizeRequest, OptimizeResponse
-from simulation import get_scenario
-from clustering import cluster_requests # <-- Import our new math
+
+if __package__:
+    from .clustering import cluster_requests
+    from .schemas import OptimizeRequest, OptimizeResponse
+    from .simulation import get_scenario
+else:
+    from clustering import cluster_requests
+    from schemas import OptimizeRequest, OptimizeResponse
+    from simulation import get_scenario
 
 app = FastAPI(title="LastMileNet")
 
