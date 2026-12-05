@@ -38,12 +38,12 @@ function Icon({ name, size = 18 }) {
 const format = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 })
 const display = (value, unit = '') => value == null ? '—' : `${format.format(value)}${unit}`
 
-function Field({ label, name, options, scenario, update, ...attributes }) {
+function Field({ label, name, options, scenario, update, value, ...attributes }) {
   return (
     <label className="field">
       <span>{label}</span>
       {options ? (
-        <select name={name} value={scenario[name]} onChange={update}>
+        <select name={name} value={value ?? scenario[name]} onChange={update}>
           {options.map(option => {
             const [value, label] = Array.isArray(option) ? option : [option, option]
             return <option key={value} value={value}>{label}</option>
@@ -64,8 +64,8 @@ function Results({ result }) {
     ['Available capacity', firstTripCapacity, '', 'Seats on the first trip', 'seats', 'Available shuttles multiplied by seats per shuttle, assuming one trip per vehicle.'],
     ['Allocated shuttles', summary.vehicles_used, '', `Of ${request.fleet_size} available`, 'transit', 'Number of vehicles used during the simulation.'],
     ['Unserved passengers', Math.max(0, summary.total_demand - summary.passengers_served), '', 'At the end of the simulation', 'waiting', 'Total demand minus passengers served over the full simulation period.'],
-    ['Average wait time', summary.average_wait_minutes, ' min', 'Reported by the simulation', 'clock', 'Average passenger waiting time in minutes, as reported by the selected simulation source.'],
-    ['Vehicle occupancy', occupancy(data, request.vehicle_capacity), '%', 'Across allocated shuttles', 'occupancy', 'Passengers served divided by the seating capacity of vehicles used. The ratio can exceed 100% if shuttles make repeat trips.'],
+    ['Average wait time', summary.average_wait_minutes, ' min', 'Estimated from dispatch demand', 'clock', 'Estimated average wait. Sample demand points do not include individual passenger arrival times.'],
+    ['Fleet seat utilization', occupancy(data, request.vehicle_capacity, request.fleet_size), '%', 'Of all seats available in the fleet', 'occupancy', 'Passengers assigned to routes divided by all seats available across the selected fleet, including unused shuttles. This is a planning ratio, not a measure of prediction accuracy.'],
   ]
 
   return (
@@ -103,6 +103,76 @@ function Results({ result }) {
   )
 }
 
+function PassengerOutlook({ result }) {
+  const { data, request, scenario } = result
+  const { summary } = data
+  const unserved = Math.max(0, summary.total_demand - summary.passengers_served)
+
+  return (
+    <section className="panel passenger-outlook" aria-labelledby="passenger-outlook-heading">
+      <div className="panel-heading">
+        <div>
+          <h2 id="passenger-outlook-heading">Passenger outlook</h2>
+          <p>What this plan may mean for riders</p>
+        </div>
+      </div>
+      <div className="passenger-outlook-body">
+        <p>
+          At {scenario.time} from {stations[scenario.station].name} Metro, the plan assigns seats to{' '}
+          <strong>{display(summary.passengers_served)} of {display(summary.total_demand)} expected riders</strong>.
+          {unserved > 0
+            ? ` About ${display(unserved)} riders may not get a seat on the planned departures.`
+            : ' The plan has a seat for every expected rider.'}
+        </p>
+        <p>
+          Estimated average wait: <strong>{display(summary.average_wait_minutes, ' min')}</strong>.
+          {' '}This is a planning estimate; seats are not booked for individual passengers.
+        </p>
+        <p className="passenger-capacity-note">
+          {request.fleet_size} shuttles · {request.vehicle_capacity} seats per shuttle
+        </p>
+      </div>
+    </section>
+  )
+}
+
+function RiderDashboard({ result, destinationId }) {
+  const { data, scenario } = result
+  const { summary } = data
+  const unserved = Math.max(0, summary.total_demand - summary.passengers_served)
+  const highDemand = unserved > 0
+  const destination = stations[scenario.station].destinations.find(([id]) => id === destinationId)
+  const destinationPoint = result.request.demand_points.find(point => point.stop_id === destinationId)
+  const routePlanned = data.routes.some(route => route.stop_ids.includes(destinationId))
+  const riderStatus = !routePlanned ? 'No route shown' : highDemand ? 'Busy period' : 'Route planned'
+
+  return (
+    <section className="panel rider-summary" aria-labelledby="rider-summary-heading">
+      <div className="rider-summary-heading">
+        <div>
+          <span className="eyebrow">METRO FEEDER OUTLOOK</span>
+          <h2 id="rider-summary-heading">Your ride to {destination?.[1]}</h2>
+          <p>{stations[scenario.station].name} Metro · {scenario.day} · {scenario.time}</p>
+        </div>
+        <span className={`rider-status ${highDemand || !routePlanned ? 'rider-status-busy' : 'rider-status-ok'}`}>
+          {riderStatus}
+        </span>
+      </div>
+      <div className="rider-stat-grid">
+        <div><span>Expected riders to area</span><strong>{display(destinationPoint?.expected_passengers)}</strong></div>
+        <div><span>Riders served overall</span><strong>{display(summary.passengers_served)}</strong></div>
+        <div><span>Estimated wait</span><strong>{display(summary.average_wait_minutes, ' min')}</strong></div>
+      </div>
+      <p className="rider-message">
+        {highDemand
+          ? `Demand is higher than planned fleet capacity. Around ${display(unserved)} riders across the corridor may need to wait for another shuttle.`
+          : 'The current plan has seats for all expected riders across the corridor.'}
+        {' '}This is a scenario estimate, not a live seat reservation.
+      </p>
+    </section>
+  )
+}
+
 function Pipeline({ result }) {
   const mock = result.scenario.mode === 'mock'
   const status = typeof result.data.status === 'string' && result.data.status.trim()
@@ -136,7 +206,7 @@ function Comparison({ result }) {
   const { fixed, data, request } = result
   const getValues = dispatch => [
     dispatch.summary.average_wait_minutes,
-    occupancy(dispatch, request.vehicle_capacity),
+    occupancy(dispatch, request.vehicle_capacity, request.fleet_size),
     dispatch.summary.passengers_served,
     Math.max(0, dispatch.summary.total_demand - dispatch.summary.passengers_served),
   ]
@@ -154,7 +224,7 @@ function Comparison({ result }) {
       <table>
         <thead><tr><th scope="col">Metric</th><th scope="col">Fixed</th><th scope="col">{fixed ? 'Dynamic' : 'Backend'}</th></tr></thead>
         <tbody>
-          {['Average wait', 'Occupancy', 'Passengers served', 'Passengers unserved'].map((label, index) => {
+          {['Average wait', 'Fleet seat utilization', 'Passengers served', 'Passengers unserved'].map((label, index) => {
             const unit = [' min', '%', '', ''][index]
             return <tr key={label}><th scope="row">{label}</th><td>{display(fixedValues[index], unit)}</td>
               <td className="dynamic-value">{display(dynamicValues[index], unit)}</td></tr>
@@ -197,6 +267,8 @@ function Allocation({ result }) {
 
 export default function App() {
   const [scenario, setScenario] = useState(initialScenario)
+  const [audience, setAudience] = useState('rider')
+  const [destinationId, setDestinationId] = useState(stations[initialScenario.station].destinations[0][0])
   const [result, setResult] = useState(() => mockResult(initialScenario))
   const [backend, setBackend] = useState('Checking backend')
   const [pending, setPending] = useState(false)
@@ -204,6 +276,7 @@ export default function App() {
   const field = { scenario, update: event => {
     const { name, value } = event.target
     setScenario(current => ({ ...current, [name]: value }))
+    if (name === 'station') setDestinationId(stations[value].destinations[0][0])
     setError('')
   } }
 
@@ -255,15 +328,36 @@ export default function App() {
       </header>
       <main>
         <div className="page-heading">
-          <div><h1>Simulation dashboard</h1><p>Plan metro feeder capacity and compare shuttle dispatch performance.</p></div>
-          <span className="corridor"><Icon name="location" size={16} /> Pattanagere–Kengeri corridor</span>
+          <div>
+            <h1>{audience === 'rider' ? 'Your feeder ride' : 'Simulation dashboard'}</h1>
+            <p>{audience === 'rider' ? 'Check the service outlook for your station and travel time.' : 'Plan metro feeder capacity and compare shuttle dispatch performance.'}</p>
+          </div>
+          <div className="page-heading-actions">
+            <div className="audience-switch" role="group" aria-label="Dashboard view">
+              <button type="button" aria-pressed={audience === 'rider'} onClick={() => setAudience('rider')}>Rider view</button>
+              <button type="button" aria-pressed={audience === 'operator'} onClick={() => setAudience('operator')}>Operator view</button>
+            </div>
+            <span className="corridor"><Icon name="location" size={16} /> Pattanagere–Kengeri corridor</span>
+          </div>
         </div>
-        <div className="workspace">
+        <div className={`workspace ${audience === 'rider' ? 'rider-workspace' : ''}`}>
           <aside className="controls panel" aria-labelledby="controls-heading">
-            <div className="controls-header"><Icon name="controls" /><h2 id="controls-heading">Simulation controls</h2></div>
+            <div className="controls-header"><Icon name="controls" /><h2 id="controls-heading">{audience === 'rider' ? 'Trip details' : 'Simulation controls'}</h2></div>
             <form onSubmit={handleRun}>
               <fieldset disabled={pending}>
                 <legend className="sr-only">Simulation inputs</legend>
+                {audience === 'rider' ? (
+                  <>
+                    <Field {...field} label="Metro station" name="station" options={Object.entries(stations).map(([id, station]) => [id, station.name])} />
+                    <Field {...field} label="Destination area" name="destination" value={destinationId}
+                      options={stations[scenario.station].destinations.map(([id, name]) => [id, name])}
+                      update={event => setDestinationId(event.target.value)} />
+                    <Field {...field} label="Travel time (IST)" name="time" type="time" />
+                    <Field {...field} label="Day" name="day" options={['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']} />
+                    <button className="run-button" type="submit"><Icon name="play" size={16} />{pending ? 'Checking service…' : 'Check ride outlook'}</button>
+                  </>
+                ) : (
+                  <>
                 <div className="preset-group" role="group" aria-labelledby="presets-heading">
                   <h3 id="presets-heading">Quick scenarios</h3>
                   <div className="preset-buttons">
@@ -292,18 +386,30 @@ export default function App() {
                 </div>
                 <div className="mode-field">
                   <Field {...field} label="Simulation source" name="mode" options={ [['mock', 'Mock data'], ['live', 'Backend API']] } />
-                  <p>{scenario.mode === 'mock' ? 'Sample demand, routes and wait times for testing.' : 'Sends sample demand points to the backend for dispatch.'}</p>
+                  <p>{scenario.mode === 'mock' ? 'Illustrative demand changes with time, day, weather and events.' : 'Sends time-adjusted sample demand points to the backend.'}</p>
                 </div>
                 <button className="run-button" type="submit"><Icon name="play" size={16} />{pending ? 'Running simulation…' : 'Run Simulation'}</button>
+                  </>
+                )}
               </fieldset>
               {error && <p className="error" role="alert">{error}</p>}
             </form>
           </aside>
           <div className="results" aria-busy={pending}>
-            <Results result={result} />
-            <RouteMap result={result} />
-            <Pipeline result={result} />
-            <div className="detail-grid"><Comparison result={result} /><Allocation result={result} /></div>
+            {audience === 'rider' ? (
+              <>
+                <RiderDashboard result={result} destinationId={destinationId} />
+                <RouteMap result={result} />
+              </>
+            ) : (
+              <>
+                <Results result={result} />
+                <PassengerOutlook result={result} />
+                <RouteMap result={result} />
+                <Pipeline result={result} />
+                <div className="detail-grid"><Comparison result={result} /><Allocation result={result} /></div>
+              </>
+            )}
           </div>
         </div>
         <div className="sr-only" role="status">{pending ? 'Running simulation' : `Showing ${result.scenario.mode === 'mock' ? 'mock' : 'backend'} results for ${stations[result.scenario.station].name}, ${result.scenario.day} at ${result.scenario.time}. ${result.data.summary.passengers_served} passengers served.`}</div>

@@ -26,13 +26,28 @@ export const initialScenario = {
   event: 'None', fleet: '5', seats: '12', mode: 'mock',
 }
 
+const hourlyDemandProfile = [
+  [0, 0.12], [5, 0.12], [6, 0.4], [7, 0.78], [8, 1], [9, 0.88],
+  [10, 0.66], [12, 0.56], [14, 0.58], [16, 0.74], [17, 0.92],
+  [18, 1.05], [19, 0.98], [20, 0.76], [21, 0.52], [22, 0.3], [24, 0.12],
+]
+
+function timeDemandFactor(time) {
+  const [hours, minutes] = time.split(':').map(Number)
+  const hour = hours + minutes / 60
+  const upperIndex = hourlyDemandProfile.findIndex(([profileHour]) => profileHour >= hour)
+  if (upperIndex <= 0) return hourlyDemandProfile[0][1]
+  const [startHour, startFactor] = hourlyDemandProfile[upperIndex - 1]
+  const [endHour, endFactor] = hourlyDemandProfile[upperIndex]
+  const progress = (hour - startHour) / (endHour - startHour)
+  return startFactor + (endFactor - startFactor) * progress
+}
+
 export function buildRequest(scenario) {
-  const hour = Number(scenario.time.split(':')[0])
-  const peak = (hour >= 7 && hour < 10) || (hour >= 17 && hour < 21)
   const weekend = ['Saturday', 'Sunday'].includes(scenario.day)
   const weather = { Clear: 1, Cloudy: 1.03, Rain: 1.15 }[scenario.weather]
   const event = { None: 1, Moderate: 1.2, High: 1.45 }[scenario.event]
-  const factor = (peak ? 1 : 0.76) * (weekend ? 0.72 : 1) * weather * event
+  const factor = timeDemandFactor(scenario.time) * (weekend ? 0.72 : 1) * weather * event
 
   return {
     corridor: 'Pattanagere-Kengeri',
@@ -89,8 +104,8 @@ export function mockResult(scenario, request = buildRequest(scenario)) {
   }
 }
 
-export function occupancy(data, seats) {
-  const capacity = data.summary.vehicles_used * seats
+export function occupancy(data, seats, fleetSize) {
+  const capacity = fleetSize * seats
   return capacity ? Math.round(data.summary.passengers_served / capacity * 100) : null
 }
 
