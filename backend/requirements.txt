@@ -1,2 +1,6 @@
-# Optional convenience for contributors working only on the backend.
--r ../requirements.txt
+fastapi
+uvicorn
+pydantic
+scikit-learn
+numpy
+ortools
