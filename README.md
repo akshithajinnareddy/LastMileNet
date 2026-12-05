@@ -1,0 +1,71 @@
+# LastMileNet
+
+AI-assisted metro feeder and micro-shuttle planning for the Pattanagere-Kengeri corridor in Bengaluru.
+
+This repository is a project scaffold, not a finished application. The API contract is in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+
+## Project areas
+
+- `frontend/`: React dashboard, maps, and charts. The UI team owns this folder and communicates with the backend through the documented API contract.
+- `backend/`: FastAPI endpoints, request validation, and integration between prediction, clustering, optimization, and simulation.
+- `backend/prediction.py` and `backend/clustering.py`: ML ownership. These modules are reserved for Random Forest demand prediction and DBSCAN demand clustering.
+- `backend/optimizer.py` and `backend/simulation.py`: optimization ownership. These modules are reserved for shuttle allocation, routing, dispatch, and simulation orchestration, with a greedy fallback if OR-Tools is unavailable or unsuitable.
+- `docs/`: shared API and team-facing documentation. Agree on contract changes before frontend and backend work proceeds independently.
+- `data/synthetic/`: generated or synthetic development data only. Do not commit private or identifiable passenger data.
+- `tests/`: API, ML, and optimization tests. Add focused tests as each module gains behavior.
+
+Suggested ownership for four developers: frontend; API/contracts and integration; ML; optimization/simulation. Coordinate shared contract changes through review rather than editing another owner's implementation directly.
+
+## Prerequisites
+
+- Node.js and npm
+- Python 3.10 or newer
+- Git
+
+## Install
+
+From the repository root, create and activate a virtual environment, then install backend dependencies:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+In a second terminal, install frontend dependencies:
+
+```bash
+cd frontend
+npm install
+```
+
+Dependencies are declared in the manifests; they are not installed as part of this scaffold.
+
+## Run
+
+Start the backend from the repository root with the virtual environment active:
+
+```bash
+python -m uvicorn backend.main:app --reload
+```
+
+The API health check is at `http://127.0.0.1:8000/health`, and interactive API docs are at `http://127.0.0.1:8000/docs`.
+
+Start the frontend in the second terminal:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Vite prints the local frontend URL, typically `http://localhost:5173`.
+
+## Test
+
+With the backend virtual environment active, run from the repository root:
+
+```bash
+python -m pytest
+```
+
+ML and optimizer tests are intentionally marked as pending until those modules are implemented.

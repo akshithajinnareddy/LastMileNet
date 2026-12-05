@@ -1,0 +1,2 @@
+# Optional convenience for contributors working only on the backend.
+-r ../requirements.txt
