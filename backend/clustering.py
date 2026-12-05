@@ -23,12 +23,19 @@ def cluster_passengers(
     Isolated passengers receive cluster_id = -1.
     """
 
-    if eps_km <= 0:
-        raise ValueError("eps_km must be greater than zero")
+    try:
+        eps_km = float(eps_km)
+    except (TypeError, ValueError) as error:
+        raise ValueError("eps_km must be a finite number greater than zero") from error
+    if not np.isfinite(eps_km) or eps_km <= 0:
+        raise ValueError("eps_km must be a finite number greater than zero")
 
-    if min_samples < 1:
+    if not isinstance(min_samples, (int, np.integer)) or isinstance(min_samples, bool) or min_samples < 1:
         raise ValueError("min_samples must be at least 1")
 
+    if passengers is None:
+        raise ValueError("passengers must be a sequence")
+    passengers = list(passengers)
     if not passengers:
         return {
             "passengers": [],
@@ -39,17 +46,29 @@ def cluster_passengers(
     passenger_ids = []
     coordinates = []
 
+    seen_ids = set()
     for passenger in passengers:
+        if not hasattr(passenger, "get"):
+            raise ValueError("Each passenger must be a mapping")
         passenger_id = passenger.get("passenger_id")
         latitude = passenger.get("latitude")
         longitude = passenger.get("longitude")
 
-        if passenger_id is None:
-            raise ValueError("Every passenger needs passenger_id")
+        if passenger_id is None or not str(passenger_id).strip():
+            raise ValueError("Every passenger needs a non-empty passenger_id")
+        passenger_id = str(passenger_id).strip()
+        if passenger_id in seen_ids:
+            raise ValueError(f"Duplicate passenger_id: {passenger_id}")
+        seen_ids.add(passenger_id)
 
         if latitude is None or longitude is None:
             raise ValueError("Every passenger needs coordinates")
 
+        try:
+            latitude = float(latitude)
+            longitude = float(longitude)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Coordinates must be finite numbers") from error
         if not np.isfinite(latitude) or not np.isfinite(longitude):
             raise ValueError("Coordinates must be finite")
 
@@ -59,7 +78,7 @@ def cluster_passengers(
         if not -180 <= longitude <= 180:
             raise ValueError("Invalid longitude")
 
-        passenger_ids.append(str(passenger_id))
+        passenger_ids.append(passenger_id)
         coordinates.append([latitude, longitude])
 
     coordinates = np.asarray(coordinates, dtype=float)

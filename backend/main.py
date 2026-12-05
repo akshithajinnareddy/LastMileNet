@@ -1,29 +1,22 @@
-
 """LastMileNet integrated FastAPI application."""
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-# Support package and direct execution imports.
 if __package__:
-    from .prediction import train_demand_model, predict_next_15_min
-    from .clustering import cluster_passengers, cluster_requests
+    from .clustering import cluster_passengers
+    from .prediction import predict_next_15_min, train_demand_model
     from .schemas import OptimizeRequest, OptimizeResponse
     from .simulation import get_scenario
-else:
-    from prediction import train_demand_model, predict_next_15_min
-    from clustering import cluster_passengers, cluster_requests
+else:  # Support ``python backend/main.py`` from the repository root.
+    from clustering import cluster_passengers
+    from prediction import predict_next_15_min, train_demand_model
     from schemas import OptimizeRequest, OptimizeResponse
     from simulation import get_scenario
 
 
-app = FastAPI(
-    title="LastMileNet API",
-    version="1.0.0",
-)
-
-# Enable frontend communication.
+app = FastAPI(title="LastMileNet API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -31,25 +24,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-# Train the forecasting model.
 trained_model, model_report = train_demand_model()
 
 
-# -----------------------------
-# ML REQUEST MODELS
-# -----------------------------
-
 class ForecastRequest(BaseModel):
-    hour_of_day: float = Field(ge=0, le=23.99)
+    hour_of_day: float = Field(ge=0, lt=24)
     day_of_week: int = Field(ge=0, le=6)
     rainfall_intensity: float = Field(ge=0)
     recent_passenger_demand: float = Field(ge=0)
-    expected_metro_arrivals: float = Field(ge=0)
+    expected_metro_arrivals: int = Field(ge=0)
 
 
 class Passenger(BaseModel):
-    passenger_id: str
+    passenger_id: str = Field(min_length=1)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
 
@@ -60,18 +47,10 @@ class ClusterRequest(BaseModel):
     min_samples: int = Field(default=2, ge=1)
 
 
-# -----------------------------
-# HEALTH CHECK
-# -----------------------------
-
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
-
-# -----------------------------
-# ML STATUS
-# -----------------------------
 
 @app.get("/api/ml/status")
 def ml_status():
@@ -81,10 +60,6 @@ def ml_status():
         "model_report": model_report,
     }
 
-
-# -----------------------------
-# DEMAND FORECASTING
-# -----------------------------
 
 @app.post("/api/forecast")
 def forecast(request: ForecastRequest):
@@ -97,48 +72,26 @@ def forecast(request: ForecastRequest):
             recent_passenger_demand=request.recent_passenger_demand,
             expected_metro_arrivals=request.expected_metro_arrivals,
         )
-
     except (ValueError, TypeError) as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        )
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
-
-# -----------------------------
-# PASSENGER CLUSTERING
-# -----------------------------
 
 @app.post("/api/cluster")
 def cluster(request: ClusterRequest):
     try:
-        passengers = [
-            passenger.model_dump()
-            for passenger in request.passengers
-        ]
-
         return cluster_passengers(
-            passengers,
+            [passenger.model_dump() for passenger in request.passengers],
             eps_km=request.eps_km,
             min_samples=request.min_samples,
         )
-
     except ValueError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        )
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
-
-# -----------------------------
-# SHUTTLE OPTIMIZATION
-# -----------------------------
 
 @app.post("/optimize", response_model=OptimizeResponse)
 def optimize(req: OptimizeRequest):
+    """Cluster the demo requests and return the existing optimization payload."""
     config = get_scenario(req.scenario)
-
-    # Temporary passenger requests.
     fake_requests = [
         {"lat": 12.9141, "lon": 77.5018},
         {"lat": 12.9142, "lon": 77.5019},
@@ -146,21 +99,36 @@ def optimize(req: OptimizeRequest):
         {"lat": 12.9081, "lon": 77.5103},
         {"lat": 12.9200, "lon": 77.4900},
     ]
+    cluster_result = cluster_passengers(
+        [
+            {
+                "passenger_id": f"p{i + 1}",
+                "latitude": passenger["lat"],
+                "longitude": passenger["lon"],
+            }
+            for i, passenger in enumerate(fake_requests)
+        ],
+        eps_km=0.5,
+        min_samples=2,
+    )
 
-    # DBSCAN clustering.
-    clusters = cluster_requests(fake_requests)
-
-    # Temporary routes until OR-Tools integration.
+    # Keep the existing mock routing response shape until live route solving is wired in.
     mock_routes = [
         {
             "shuttle_id": "s_1",
-            "stops": [
-                [12.9141, 77.5018],
-                [12.9080, 77.5102],
-            ],
+            "stops": [[12.9141, 77.5018], [12.9080, 77.5102]],
             "load": 4,
             "distance_km": 4.2,
         }
+    ]
+
+    clusters = [
+        {
+            "cluster_id": summary["cluster_id"],
+            "center": [summary["centroid"]["latitude"], summary["centroid"]["longitude"]],
+            "passengers": summary["passenger_count"],
+        }
+        for summary in cluster_result["cluster_summaries"]
     ]
 
     return {

@@ -113,6 +113,8 @@ def train_demand_model(
 
     if not 0 < test_fraction < 1:
         raise ValueError("test_fraction must be between 0 and 1")
+    if not isinstance(n_estimators, int) or isinstance(n_estimators, bool) or n_estimators < 1:
+        raise ValueError("n_estimators must be a positive integer")
 
     synthetic = data is None
 
@@ -131,10 +133,31 @@ def train_demand_model(
     if "timestamp" in frame.columns:
         frame = frame.sort_values("timestamp", kind="stable")
 
+    # Coerce input columns before dropping invalid rows so sklearn never receives
+    # strings, infinities, or non-numeric values from a caller supplied frame.
+    for column in required:
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    frame = frame.replace([np.inf, -np.inf], np.nan)
     frame = frame.dropna(subset=required).reset_index(drop=True)
+
+    if frame.empty:
+        raise ValueError("No valid numeric records are available for training")
 
     if len(frame) < 10:
         raise ValueError("At least 10 valid records are required")
+
+    if (frame[FEATURES] < 0).any().any():
+        raise ValueError("Training features must be non-negative")
+    if not frame["hour_of_day"].between(0, 24, inclusive="left").all():
+        raise ValueError("hour_of_day values must be between 0 and 24")
+    if not frame["day_of_week"].between(0, 6).all():
+        raise ValueError("day_of_week values must be between 0 and 6")
+    if not np.equal(frame["day_of_week"], np.floor(frame["day_of_week"])).all():
+        raise ValueError("day_of_week values must be integers")
+    if (frame["expected_metro_arrivals"] % 1 != 0).any():
+        raise ValueError("expected_metro_arrivals values must be integers")
+    if (frame[TARGET] < 0).any():
+        raise ValueError("Demand targets cannot be negative")
 
     split_at = int(len(frame) * (1 - test_fraction))
 
@@ -228,24 +251,46 @@ def predict_next_15_min(
         "expected_metro_arrivals": expected_metro_arrivals,
     }
 
+    try:
+        finite_values = all(np.isfinite(float(value)) for value in values.values())
+    except (TypeError, ValueError):
+        finite_values = False
+    if not finite_values:
+        raise ValueError("All inputs must be finite numbers")
+
+    if not isinstance(day_of_week, (int, np.integer)) or isinstance(day_of_week, bool):
+        raise ValueError("day_of_week must be an integer between 0 and 6")
+    if not isinstance(expected_metro_arrivals, (int, np.integer)) or isinstance(expected_metro_arrivals, bool):
+        raise ValueError("expected_metro_arrivals must be a non-negative integer")
+
+    hour_of_day = float(hour_of_day)
+    rainfall_intensity = float(rainfall_intensity)
+    recent_passenger_demand = float(recent_passenger_demand)
     if not 0 <= hour_of_day < 24:
         raise ValueError("hour_of_day must be between 0 and 24")
-
     if not 0 <= day_of_week <= 6:
         raise ValueError("day_of_week must be between 0 and 6")
-
-    if any(not np.isfinite(v) for v in values.values()):
-        raise ValueError("All inputs must be finite numbers")
+    values = {
+        "hour_of_day": hour_of_day,
+        "day_of_week": int(day_of_week),
+        "rainfall_intensity": rainfall_intensity,
+        "recent_passenger_demand": recent_passenger_demand,
+        "expected_metro_arrivals": int(expected_metro_arrivals),
+    }
 
     if any(v < 0 for k, v in values.items()
            if k != "hour_of_day" and k != "day_of_week"):
         raise ValueError("Demand, rainfall and arrivals cannot be negative")
 
-    input_frame = pd.DataFrame([values], columns=FEATURES)
-
-    prediction = float(
-        max(0, trained_model.model.predict(input_frame)[0])
+    input_frame = pd.DataFrame(
+        [{name: float(value) for name, value in values.items()}],
+        columns=FEATURES,
     )
+
+    prediction = float(trained_model.model.predict(input_frame)[0])
+    if not np.isfinite(prediction):
+        raise ValueError("The demand model returned a non-finite prediction")
+    prediction = max(0.0, prediction)
 
     return {
         "estimated_feeder_demand_next_15_min": round(prediction, 2),
