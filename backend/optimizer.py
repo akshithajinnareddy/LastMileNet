@@ -108,25 +108,17 @@ def solve_routes(clusters, num_vehicles, capacity, traffic_multiplier):
     if not clusters:
         return []
 
-<<<<<<< HEAD
-    # Setup the routing index manager (depot is the first cluster)
-    depot = 0 
-=======
     from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
+    # Setup the routing index manager (depot is the first cluster)
     depot = 0
->>>>>>> e2f930af2db555149afbd1590710a4d78b8baa7b
     manager = pywrapcp.RoutingIndexManager(len(clusters), num_vehicles, depot)
     routing = pywrapcp.RoutingModel(manager)
 
     # Calculate the base distance matrix once
     base_matrix = create_distance_matrix(clusters)
-<<<<<<< HEAD
-    
-    # Create distance callback and apply traffic multiplier
-=======
 
->>>>>>> e2f930af2db555149afbd1590710a4d78b8baa7b
+    # Create distance callback and apply traffic multiplier
     def distance_callback(from_index, to_index):
         from_node = manager.IndexToNode(from_index)
         to_node = manager.IndexToNode(to_index)
@@ -171,12 +163,8 @@ def solve_routes(clusters, num_vehicles, capacity, traffic_multiplier):
                 previous_index = index
                 index = solution.Value(routing.NextVar(index))
                 route_distance_meters += routing.GetArcCostForVehicle(previous_index, index, vehicle_id)
-<<<<<<< HEAD
-            
-            # Only add route if the vehicle actually visits more than 1 stop
-=======
 
->>>>>>> e2f930af2db555149afbd1590710a4d78b8baa7b
+            # Only add route if the vehicle actually visits more than 1 stop
             if len(route_stops) > 1:
                 routes.append({
                     "shuttle_id": f"s_{vehicle_id + 1}",
