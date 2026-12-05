@@ -68,4 +68,14 @@ With the backend virtual environment active, run from the repository root:
 python -m pytest
 ```
 
-ML and optimizer tests are intentionally marked as pending until those modules are implemented.
+ML tests are intentionally marked as pending until that module is implemented.
+
+## Shuttle optimization demo
+
+```bash
+python -m backend.mock_data
+```
+
+The demo runs both dispatch policies on the same 60 synthetic passengers. Fixed dispatch offers one departure per scheduled interval. Dynamic dispatch leaves when there are enough riders to fill a shuttle or the oldest rider reaches the configured wait threshold and a shuttle is available. Boarding starts with the oldest rider, then prioritizes their cluster and fills any remaining seats from the queue. Routes visit the nearest remaining destination using Haversine distance, then return to the depot.
+
+For integration, create `Passenger` records from `id`, `latitude`, `longitude`, `cluster_id`, and `arrival_time` (minutes since the simulation started). Pass them to `simulate(passengers, config, policy)` in `backend.simulation` to get trips, ordered route coordinates, unserved passengers, and summary metrics. The simulation counts a passenger as served at departure and uses round-trip distances at a configurable constant speed to determine when each shuttle is available again. Occupancy is the fraction of dispatched seats filled. The shared FastAPI endpoint can call this function once its demand inputs are mapped to passenger records.

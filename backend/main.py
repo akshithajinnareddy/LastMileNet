@@ -1,15 +1,21 @@
 
-"""LastMileNet FastAPI application."""
+"""LastMileNet integrated FastAPI application."""
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from backend.prediction import (
-    train_demand_model,
-    predict_next_15_min,
-)
-
-from backend.clustering import cluster_passengers
+# Support package and direct execution imports.
+if __package__:
+    from .prediction import train_demand_model, predict_next_15_min
+    from .clustering import cluster_passengers, cluster_requests
+    from .schemas import OptimizeRequest, OptimizeResponse
+    from .simulation import get_scenario
+else:
+    from prediction import train_demand_model, predict_next_15_min
+    from clustering import cluster_passengers, cluster_requests
+    from schemas import OptimizeRequest, OptimizeResponse
+    from simulation import get_scenario
 
 
 app = FastAPI(
@@ -17,10 +23,22 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Enable frontend communication.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-# Train the forecasting model when the API starts.
+
+# Train the forecasting model.
 trained_model, model_report = train_demand_model()
 
+
+# -----------------------------
+# ML REQUEST MODELS
+# -----------------------------
 
 class ForecastRequest(BaseModel):
     hour_of_day: float = Field(ge=0, le=23.99)
@@ -42,10 +60,18 @@ class ClusterRequest(BaseModel):
     min_samples: int = Field(default=2, ge=1)
 
 
+# -----------------------------
+# HEALTH CHECK
+# -----------------------------
+
 @app.get("/health")
-def health_check():
+def health():
     return {"status": "ok"}
 
+
+# -----------------------------
+# ML STATUS
+# -----------------------------
 
 @app.get("/api/ml/status")
 def ml_status():
@@ -56,10 +82,14 @@ def ml_status():
     }
 
 
+# -----------------------------
+# DEMAND FORECASTING
+# -----------------------------
+
 @app.post("/api/forecast")
 def forecast(request: ForecastRequest):
     try:
-        result = predict_next_15_min(
+        return predict_next_15_min(
             trained_model,
             hour_of_day=request.hour_of_day,
             day_of_week=request.day_of_week,
@@ -67,11 +97,17 @@ def forecast(request: ForecastRequest):
             recent_passenger_demand=request.recent_passenger_demand,
             expected_metro_arrivals=request.expected_metro_arrivals,
         )
-        return result
 
     except (ValueError, TypeError) as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
 
+
+# -----------------------------
+# PASSENGER CLUSTERING
+# -----------------------------
 
 @app.post("/api/cluster")
 def cluster(request: ClusterRequest):
@@ -88,4 +124,52 @@ def cluster(request: ClusterRequest):
         )
 
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+
+# -----------------------------
+# SHUTTLE OPTIMIZATION
+# -----------------------------
+
+@app.post("/optimize", response_model=OptimizeResponse)
+def optimize(req: OptimizeRequest):
+    config = get_scenario(req.scenario)
+
+    # Temporary passenger requests.
+    fake_requests = [
+        {"lat": 12.9141, "lon": 77.5018},
+        {"lat": 12.9142, "lon": 77.5019},
+        {"lat": 12.9080, "lon": 77.5102},
+        {"lat": 12.9081, "lon": 77.5103},
+        {"lat": 12.9200, "lon": 77.4900},
+    ]
+
+    # DBSCAN clustering.
+    clusters = cluster_requests(fake_requests)
+
+    # Temporary routes until OR-Tools integration.
+    mock_routes = [
+        {
+            "shuttle_id": "s_1",
+            "stops": [
+                [12.9141, 77.5018],
+                [12.9080, 77.5102],
+            ],
+            "load": 4,
+            "distance_km": 4.2,
+        }
+    ]
+
+    return {
+        "scenario": req.scenario,
+        "clusters": clusters,
+        "routes": mock_routes,
+        "summary": {
+            "shuttles_used": 1,
+            "total_passengers": len(fake_requests),
+            "traffic_multiplier": config["traffic_multiplier"],
+        },
+    }

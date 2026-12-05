@@ -31,4 +31,6 @@ pnpm-debug.log*
 
 # Editor and operating-system files
 .DS_Store
-.vscode/
+.vscode/.venv/
+__pycache__/
+node_modules/
