@@ -25,6 +25,6 @@ class Route(BaseModel):
 
 class OptimizeResponse(BaseModel):
     scenario: str
-    clusters: List[Cluster]
-    routes: List[Route]
-    summary: dict
+    clusters: list[Cluster]
+    routes: list[Route]
+    summary: dict  # dict allows us to add served/unserved without strict typing
