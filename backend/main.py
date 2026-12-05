@@ -19,7 +19,7 @@ app.add_middleware(
 def health():
     return {"status": "ok"}
 
-# --- THE NEW ENDPOINT SHREYA ASKED FOR ---
+# --- THE ENDPOINT SHREYA ASKED FOR ---
 @app.post("/api/simulations")
 def run_simulation(req: dict):
     scenario = req.get("scenario", "normal")
@@ -28,7 +28,6 @@ def run_simulation(req: dict):
     passengers = generate_mock_requests(count=60)
     clusters = cluster_requests(passengers)
     
-    # We pass the requested fleet size, or fallback to the scenario default
     max_shuttles = req.get("max_shuttles", config["max_shuttles"])
     capacity = req.get("shuttle_capacity", 20)
     

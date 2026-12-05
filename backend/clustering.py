@@ -1,6 +1,7 @@
 import numpy as np
 from sklearn.cluster import DBSCAN
 
+# We are using your original working DBSCAN logic to guarantee the API works.
 def cluster_requests(requests: list[dict]) -> list[dict]:
     if not requests:
         return []
