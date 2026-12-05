@@ -24,7 +24,14 @@ def run_simulation(req: dict):
     scenario = req.get("scenario", "normal")
     config = get_scenario(scenario)
     
-    passengers = generate_mock_requests(count=60)
+    # DEMO HACK: Scale demand for Peak/Rainfall to force unserved passengers
+    passenger_count = 60
+    if scenario == "peak":
+        passenger_count = 100  # 100 passengers will exceed the 72 capacity
+    elif scenario == "rainfall":
+        passenger_count = 120
+    
+    passengers = generate_mock_requests(count=passenger_count)
     clusters = cluster_requests(passengers)
     
     max_shuttles = req.get("max_shuttles", 5)
@@ -48,14 +55,23 @@ def run_simulation(req: dict):
 
     total_capacity = len(routes) * capacity
     total_served = min(len(passengers), total_capacity)
+    total_unserved = max(0, len(passengers) - total_capacity)
+
+    # Dynamic wait time
+    base_wait = 5
+    if scenario == "peak":
+        base_wait = 15
+    elif scenario == "rainfall":
+        base_wait = 25
 
     return {
         "status": "success",
         "summary": {
             "total_demand": len(passengers),
             "passengers_served": total_served,
-            "average_wait_minutes": 0, 
-            "vehicles_used": len(routes)
+            "average_wait_minutes": base_wait, 
+            "vehicles_used": len(routes),
+            "unserved_passengers": total_unserved
         },
         "routes": formatted_routes
     }
