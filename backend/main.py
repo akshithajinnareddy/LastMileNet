@@ -4,7 +4,7 @@ from schemas import OptimizeRequest, OptimizeResponse
 from simulation import get_scenario
 from clustering import cluster_requests
 from optimizer import solve_routes
-from mock_data import generate_mock_requests # <-- Import the new generator
+from mock_data import generate_mock_requests
 
 app = FastAPI(title="LastMileNet")
 
@@ -23,13 +23,13 @@ def health():
 def optimize(req: OptimizeRequest):
     config = get_scenario(req.scenario)
     
-    # 1. Generate 60 passengers using Divya/Tanishq's logic
+    # Generate 60 passengers
     passengers = generate_mock_requests(count=60)
     
-    # 2. Run DBSCAN clustering
+    # Run DBSCAN
     clusters = cluster_requests(passengers)
     
-    # 3. Run OR-Tools routing
+    # Run OR-Tools
     routes = solve_routes(
         clusters=clusters, 
         num_vehicles=config["max_shuttles"], 
