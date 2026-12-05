@@ -6,19 +6,15 @@ from heapq import heappop, heappush
 from math import inf, isfinite
 from typing import Literal
 
-from backend.optimizer import (
-    Coordinates,
-    Passenger,
-    Route,
-    allocate_shuttle,
-    nearest_neighbour_route,
-    validate_coordinates,
-)
+if __package__:
+    from . import optimizer
+else:
+    import optimizer
 
 
 @dataclass(frozen=True)
 class SimulationConfig:
-    depot: Coordinates
+    depot: optimizer.Coordinates
     duration_minutes: float = 60
     fleet_size: int = 6
     vehicle_capacity: int = 8
@@ -28,7 +24,7 @@ class SimulationConfig:
     turnaround_minutes: float = 1
 
     def __post_init__(self) -> None:
-        validate_coordinates(self.depot)
+        optimizer.validate_coordinates(self.depot)
         if self.fleet_size < 0 or self.vehicle_capacity < 1:
             raise ValueError("fleet_size must be non-negative and vehicle_capacity positive")
         for field in (
@@ -46,8 +42,8 @@ class Trip:
     departure_time: float
     available_again_at: float
     capacity: int
-    passengers: tuple[Passenger, ...]
-    route: Route
+    passengers: tuple[optimizer.Passenger, ...]
+    route: optimizer.Route
 
 
 @dataclass(frozen=True)
@@ -65,12 +61,12 @@ class SimulationMetrics:
 @dataclass(frozen=True)
 class SimulationResult:
     trips: tuple[Trip, ...]
-    unserved_passengers: tuple[Passenger, ...]
+    unserved_passengers: tuple[optimizer.Passenger, ...]
     metrics: SimulationMetrics
 
 
 def simulate(
-    passengers: Iterable[Passenger],
+    passengers: Iterable[optimizer.Passenger],
     config: SimulationConfig,
     policy: Literal["fixed", "dynamic"],
 ) -> SimulationResult:
@@ -89,7 +85,7 @@ def simulate(
 
     fleet = [(0.0, number) for number in range(1, config.fleet_size + 1)]
     trips: list[Trip] = []
-    waiting: list[Passenger] = []
+    waiting: list[optimizer.Passenger] = []
     next_arrival = 0
     fixed_slot = 0
     now = 0.0
@@ -105,10 +101,10 @@ def simulate(
             ):
                 break
             _, vehicle_number = heappop(fleet)
-            boarded = allocate_shuttle(waiting, config.vehicle_capacity)
+            boarded = optimizer.allocate_shuttle(waiting, config.vehicle_capacity)
             boarded_ids = {passenger.id for passenger in boarded}
             waiting = [passenger for passenger in waiting if passenger.id not in boarded_ids]
-            route = nearest_neighbour_route(config.depot, [p.coordinates for p in boarded])
+            route = optimizer.nearest_neighbour_route(config.depot, [p.coordinates for p in boarded])
             ready = now + route.distance_km / config.speed_kmh * 60 + config.turnaround_minutes
             heappush(fleet, (ready, vehicle_number))
             trips.append(Trip(
@@ -152,3 +148,14 @@ def _calculate_metrics(trips: list[Trip], unserved_count: int) -> SimulationMetr
         total_distance_km=sum((trip.route.distance_km for trip in trips), 0.0),
         vehicles_used=len({trip.vehicle_id for trip in trips}),
     )
+
+
+SCENARIOS = {
+    "normal":   {"traffic_multiplier": 1.0, "demand_multiplier": 1.0, "max_shuttles": 3},
+    "peak":     {"traffic_multiplier": 1.3, "demand_multiplier": 1.5, "max_shuttles": 4},
+    "rainfall": {"traffic_multiplier": 1.6, "demand_multiplier": 1.2, "max_shuttles": 2},
+}
+
+
+def get_scenario(name: str) -> dict:
+    return SCENARIOS.get(name, SCENARIOS["normal"])
