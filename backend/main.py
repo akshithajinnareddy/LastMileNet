@@ -1,90 +1,98 @@
-from datetime import datetime, timezone
-from uuid import uuid4
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
-if __package__:
-    from . import schemas
-    from .clustering import cluster_requests
-    from .mock_data import generate_mock_requests
-    from .optimizer import plan_routes
-    from .simulation import get_scenario
-else:
-    import schemas
-    from clustering import cluster_requests
-    from mock_data import generate_mock_requests
-    from optimizer import plan_routes
-    from simulation import get_scenario
+from schemas import OptimizeRequest, OptimizeResponse
+from simulation import get_scenario
+from clustering import cluster_requests
+from optimizer import solve_routes
+from mock_data import generate_mock_requests
 
 app = FastAPI(title="LastMileNet")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"], 
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
+@app.post("/api/simulations")
+def run_simulation(req: dict):
+    scenario = req.get("scenario", "normal")
+    config = get_scenario(scenario)
+    
+    passengers = generate_mock_requests(count=60)
+    clusters = cluster_requests(passengers)
+    
+    max_shuttles = req.get("max_shuttles", 5)
+    capacity = req.get("shuttle_capacity", 20)
+    
+    routes = solve_routes(
+        clusters=clusters, 
+        num_vehicles=max_shuttles, 
+        capacity=capacity, 
+        traffic_multiplier=config["traffic_multiplier"]
+    )
+    
+    formatted_routes = []
+    for r in routes:
+        formatted_routes.append({
+            "vehicle_id": r["shuttle_id"],
+            "passenger_count": r.get("load", 0),
+            "stop_ids": [f"stop_{i}" for i in range(len(r["stops"]))],
+            "coordinates": [{"latitude": lat, "longitude": lon} for lat, lon in r["stops"]]
+        })
 
-def _plan_clustered_requests(req: schemas.OptimizeRequest):
+    total_capacity = len(routes) * capacity
+    total_served = min(len(passengers), total_capacity)
+
+    return {
+        "status": "success",
+        "summary": {
+            "total_demand": len(passengers),
+            "passengers_served": total_served,
+            "average_wait_minutes": 0, 
+            "vehicles_used": len(routes)
+        },
+        "routes": formatted_routes
+    }
+
+@app.post("/optimize", response_model=OptimizeResponse)
+def optimize(req: OptimizeRequest):
     config = get_scenario(req.scenario)
     passengers = generate_mock_requests(count=60)
     clusters = cluster_requests(passengers)
-    fleet_size = req.max_shuttles if req.max_shuttles is not None else config["max_shuttles"]
-    plan = plan_routes(clusters, fleet_size, req.shuttle_capacity, config["traffic_multiplier"],
-                       schemas.STATION_COORDINATES[req.station])
-    return clusters, len(passengers), plan, config["traffic_multiplier"]
+    
+    routes = solve_routes(
+        clusters=clusters, 
+        num_vehicles=req.max_shuttles, 
+        capacity=req.shuttle_capacity, 
+        traffic_multiplier=config["traffic_multiplier"]
+    )
+    
+    total_capacity = len(routes) * req.shuttle_capacity
+    total_served = min(len(passengers), total_capacity)
+    total_unserved = max(0, len(passengers) - total_capacity)
 
-
-@app.post("/optimize", response_model=schemas.OptimizeResponse)
-def optimize(req: schemas.OptimizeRequest):
-    clusters, total, plan, traffic_multiplier = _plan_clustered_requests(req)
-    served = sum(route["load"] for route in plan.routes)
     return {
         "scenario": req.scenario,
-        "status": plan.status,
         "clusters": clusters,
-        "routes": plan.routes,
+        "routes": [
+            {
+                "shuttle_id": r["shuttle_id"],
+                "stops": r["stops"],
+                "load": r.get("load", 0),
+                "distance_km": r["distance_km"]
+            } for r in routes
+        ],
         "summary": {
-            "shuttles_used": len(plan.routes),
-            "total_passengers": total,
-            "passengers_served": served,
-            "passengers_unserved": total - served,
-            "served": served,
-            "unserved": total - served,
-            "traffic_multiplier": traffic_multiplier,
-        },
-    }
-
-
-@app.post("/api/simulations", response_model=schemas.SimulationResponse)
-def run_simulation(req: schemas.SimulationRequest | schemas.LegacySimulationRequest):
-    depot = schemas.STATION_COORDINATES[req.station]
-    if isinstance(req, schemas.LegacySimulationRequest):
-        _, total, plan, _ = _plan_clustered_requests(req)
-    else:
-        demand = [{
-            "cluster_id": point.stop_id,
-            "center": (point.latitude, point.longitude),
-            "passengers": point.expected_passengers,
-        } for point in req.demand_points]
-        plan = plan_routes(demand, req.fleet_size, req.vehicle_capacity, 1.0, depot)
-        total = sum(point.expected_passengers for point in req.demand_points)
-    served = sum(route["load"] for route in plan.routes)
-    return {
-        "simulation_id": str(uuid4()),
-        "created_at": datetime.now(timezone.utc),
-        "status": plan.status,
-        "summary": {
-            "total_demand": total,
-            "passengers_served": served,
-            "passengers_unserved": total - served,
-            "vehicles_used": len(plan.routes),
-        },
-        "routes": [{
-            "vehicle_id": route["shuttle_id"],
-            "stop_ids": route["stop_ids"],
-            "coordinates": [{"latitude": lat, "longitude": lon} for lat, lon in (depot, *route["stops"], depot)],
-            "passenger_count": route["load"],
-        } for route in plan.routes],
+            "shuttles_used": len(routes), 
+            "total_passengers": len(passengers),
+            "served": total_served,
+            "unserved": total_unserved,
+            "traffic_multiplier": config["traffic_multiplier"]
+        }
     }

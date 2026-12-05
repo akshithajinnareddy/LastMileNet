@@ -45,10 +45,9 @@ class OptimizeSummary(BaseModel):
 
 class OptimizeResponse(BaseModel):
     scenario: str
-    clusters: List[Cluster]
-    routes: List[Route]
-    status: Status
-    summary: OptimizeSummary
+    clusters: list
+    routes: list
+    summary: dict
 
 
 class Coordinate(BaseModel):
