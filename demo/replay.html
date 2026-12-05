@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LastMileNet · Shuttle dispatch replay</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --body: #0e171c;
+      --panel: #17252c;
+      --line: #33464e;
+      --text: #eef4f1;
+      --muted: #acc0c6;
+      --fixed: #a7c6ff;
+      --dynamic: #70efd0;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--body); color: var(--text); }
+    main { max-width: 62rem; margin: auto; padding: clamp(1.25rem, 5vw, 3.25rem); }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.85rem, 4vw, 3rem); line-height: 1.12; letter-spacing: -.04em; }
+    h2 { font-size: 1.05rem; }
+    header { display: grid; gap: .45rem; margin-bottom: 1.55rem; }
+    .project { font-size: .85rem; font-weight: 650; color: var(--dynamic); }
+    .muted, .hint { color: var(--muted); }
+    .hint { font-size: .85rem; }
+    .panel { padding: clamp(1rem, 3vw, 1.5rem); background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; }
+    .toolbar, .lane-header, .route-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
+    .picker { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; font-weight: 600; }
+    select, button { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: .55rem; padding: .5rem .75rem; background: var(--body); }
+    button { min-width: 5.5rem; border-color: transparent; background: var(--dynamic); color: #0a2423; font-weight: 700; }
+    :focus-visible { outline: 2px solid var(--fixed); outline-offset: 3px; }
+    .time-control { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: .9rem; margin-top: 1.25rem; }
+    .time-label { display: grid; gap: .3rem; }
+    .time-label span { display: flex; justify-content: space-between; gap: .5rem; }
+    input[type="range"] { accent-color: var(--dynamic); width: 100%; margin: 0; min-height: 1.7rem; }
+    .demand { margin-top: 1.15rem; }
+    .arrivals { height: 2rem; display: grid; grid-template-columns: repeat(61, minmax(0, 1fr)); align-items: end; gap: 1px; border-bottom: 1px solid var(--line); }
+    .arrival { min-width: 0; background: var(--line); }
+    .arrival.elapsed { background: var(--muted); }
+    .axis { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); }
+    .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .85rem; margin: .85rem 0; }
+    .lane { --series: var(--fixed); }
+    .lane[data-policy="dynamic"] { --series: var(--dynamic); }
+    .lane h2 { color: var(--series); }
+    .track, .route-track { position: relative; height: 1.65rem; margin: .5rem .3rem; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+    .marker, .stop, .vehicle, .cursor { position: absolute; }
+    .marker, .stop { top: 50%; width: .55rem; height: .55rem; border-radius: 50%; transform: translate(-50%, -50%); background: var(--line); }
+    .marker.elapsed { background: var(--series); }
+    .marker.multiple { width: .8rem; height: .8rem; }
+    .lane[data-policy="dynamic"] .marker, .stop.depot { border-radius: 0; }
+    .cursor { inset-block: 0; width: 1px; background: var(--text); }
+    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .8rem 0 0; }
+    .metrics div { display: flex; flex-direction: column-reverse; gap: .15rem; }
+    .metrics dt { color: var(--muted); font-size: .78rem; }
+    .metrics dd { margin: 0; font-size: clamp(.98rem, 2.4vw, 1.32rem); font-weight: 675; }
+    output, .metrics, .live { font-variant-numeric: tabular-nums; }
+    .stop.visited { background: var(--muted); }
+    .vehicle { top: 50%; height: .55rem; width: .9rem; background: var(--fixed); border-radius: .15rem; transform: translate(-50%, -155%); }
+    .vehicle.dynamic { background: var(--dynamic); }
+    .route-status { margin-top: .55rem; }
+    .footnote { margin-top: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="project">LastMileNet</p>
+      <h1>Shuttle dispatch replay</h1>
+      <p class="muted">Compare fixed and dynamic departures with the same riders.</p>
+    </header>
+
+    <section class="panel" aria-label="Simulation controls">
+      <div class="toolbar">
+        <label class="picker">Passenger demand
+          <select id="scenario">
+            <option value="baseline">Baseline</option>
+            <option value="metro">Metro arrival burst</option>
+          </select>
+        </label>
+        <p id="scenario-description" class="hint" aria-live="polite"></p>
+      </div>
+      <div class="time-control">
+        <button id="play" type="button">Play</button>
+        <label class="time-label">
+          <span>Simulation time <output id="minute">0 / 60 min</output></span>
+          <input id="scrubber" type="range" min="0" max="60" step="1" value="0">
+        </label>
+      </div>
+      <div class="demand">
+        <p class="hint">Passenger arrivals per minute</p>
+        <div class="arrivals" id="arrivals" aria-hidden="true"></div>
+        <div class="axis" aria-hidden="true"><span>0 min</span><span>15</span><span>30</span><span>45</span><span>60 min</span></div>
+        <p id="arrived" class="hint"></p>
+      </div>
+    </section>
+
+    <section class="lanes" aria-label="Policy comparison">
+      <article class="panel lane" data-policy="fixed">
+        <div class="lane-header"><h2>Fixed dispatch</h2><p class="hint live" data-live></p></div>
+        <div class="track" data-track aria-hidden="true"></div>
+        <p class="hint">Every 10 minutes when a shuttle is available</p>
+        <dl class="metrics" aria-label="Fixed dispatch results at 60 minutes">
+          <div><dt>Boarded by min 60</dt><dd data-boarded></dd></div>
+          <div><dt>Average wait</dt><dd data-wait></dd></div>
+          <div><dt>Planned distance</dt><dd data-distance></dd></div>
+        </dl>
+      </article>
+      <article class="panel lane" data-policy="dynamic">
+        <div class="lane-header"><h2>Dynamic dispatch</h2><p class="hint live" data-live></p></div>
+        <div class="track" data-track aria-hidden="true"></div>
+        <p class="hint">On a full load or an 8-minute wait when a shuttle is available</p>
+        <dl class="metrics" aria-label="Dynamic dispatch results at 60 minutes">
+          <div><dt>Boarded by min 60</dt><dd data-boarded></dd></div>
+          <div><dt>Average wait</dt><dd data-wait></dd></div>
+          <div><dt>Planned distance</dt><dd data-distance></dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <section class="panel" aria-labelledby="route-title">
+      <div class="route-header">
+        <h2 id="route-title">Follow the latest departure</h2>
+        <label class="picker">Route policy
+          <select id="follow"><option value="fixed">Fixed dispatch</option><option value="dynamic">Dynamic dispatch</option></select>
+        </label>
+      </div>
+      <div id="route-diagram" hidden aria-hidden="true">
+        <div class="route-track"><div id="stops"></div><span class="vehicle" id="vehicle"></span></div>
+        <div class="axis"><span>Leave depot</span><span>Return to depot</span></div>
+      </div>
+      <p class="hint route-status" id="route-status"></p>
+    </section>
+    <p class="hint footnote">Average wait covers riders who boarded. Planned distance covers complete round trips using straight-line distances.</p>
+  </main>
+
+  <script type="application/json" id="simulation-data">__SIMULATION_DATA__</script>
+  <script>
+    const data = JSON.parse(document.getElementById('simulation-data').textContent);
+    const byId = id => document.getElementById(id);
+    const scenarioSelect = byId('scenario');
+    const slider = byId('scrubber');
+    const play = byId('play');
+    const follow = byId('follow');
+    const horizon = data.config.duration_minutes;
+    const lanes = [...document.querySelectorAll('[data-policy]')];
+    const arrivalCounts = Object.fromEntries(Object.entries(data.scenarios).map(([key, scenario]) => {
+      const byMinute = Array(horizon + 1).fill(0);
+      for (const minute of scenario.arrivals) byMinute[minute] += 1;
+      return [key, byMinute];
+    }));
+    const maxArrivals = Math.max(1, ...Object.values(arrivalCounts).flat());
+    const make = className => Object.assign(document.createElement('span'), { className });
+    const position = (minute, duration) => `${duration ? Math.min(minute / duration, 1) * 100 : 100}%`;
+    let active;
+    let bars;
+    let counts;
+    let tracks;
+    let drawnTrip;
+    let timer;
+
+    function selectScenario() {
+      active = data.scenarios[scenarioSelect.value];
+      counts = arrivalCounts[scenarioSelect.value];
+      bars = counts.map(count => {
+        const bar = make('arrival');
+        bar.style.height = `${count / maxArrivals * 100}%`;
+        return bar;
+      });
+      byId('arrivals').replaceChildren(...bars);
+      byId('scenario-description').textContent = scenarioSelect.value === 'metro'
+        ? '48 of 60 riders arrive in minutes 15–19.'
+        : '60 riders arrive across the first 50 minutes.';
+
+      tracks = lanes.map(lane => {
+        const policy = active.policies[lane.dataset.policy];
+        const track = lane.querySelector('[data-track]');
+        const departures = new Map();
+        for (const trip of policy.trips) {
+          departures.set(trip.minute, (departures.get(trip.minute) ?? 0) + 1);
+        }
+        const marks = [...departures].map(([minute, number]) => {
+          const mark = make(number > 1 ? 'marker multiple' : 'marker');
+          mark.style.left = position(minute, horizon);
+          return { minute, mark };
+        });
+        const cursor = make('cursor');
+        track.replaceChildren(cursor, ...marks.map(({ mark }) => mark));
+        const metrics = policy.metrics;
+        lane.querySelector('[data-boarded]').textContent = `${metrics.passengers_served}/${metrics.total_demand}`;
+        lane.querySelector('[data-wait]').textContent = `${metrics.average_wait_minutes.toFixed(2)} min`;
+        lane.querySelector('[data-distance]').textContent = `${metrics.total_distance_km.toFixed(2)} km`;
+        return { policy, cursor, marks, live: lane.querySelector('[data-live]') };
+      });
+      show(0);
+      pause();
+    }
+
+    function showRoute(minute) {
+      const trip = active.policies[follow.value].trips.filter(item => item.minute <= minute).at(-1);
+      byId('route-diagram').hidden = !trip;
+      if (!trip) {
+        byId('route-status').textContent = 'No departures yet.';
+        return;
+      }
+      const elapsed = minute - trip.minute;
+      const duration = trip.stop_times.at(-1);
+      const stops = byId('stops');
+      if (trip !== drawnTrip) {
+        stops.replaceChildren(...trip.stop_times.map((offset, index) => {
+          const mark = make(index === 0 || index === trip.stop_times.length - 1 ? 'stop depot' : 'stop');
+          mark.style.left = position(offset, duration);
+          return mark;
+        }));
+        drawnTrip = trip;
+      }
+      [...stops.children].forEach((stop, index) => stop.classList.toggle('visited', elapsed >= trip.stop_times[index]));
+      const vehicle = byId('vehicle');
+      vehicle.style.left = position(elapsed, duration);
+      vehicle.classList.toggle('dynamic', follow.value === 'dynamic');
+      const visited = trip.stop_times.slice(1, -1).filter(offset => elapsed >= offset).length;
+      const status = elapsed >= duration ? 'Back at depot' : `${visited}/${trip.stop_times.length - 2} stops visited`;
+      byId('route-status').textContent = `Shuttle ${trip.vehicle} · ${trip.riders}/${data.config.vehicle_capacity} seats · ${status}`;
+    }
+
+    function show(minute) {
+      slider.value = minute;
+      byId('minute').textContent = `${minute} / ${horizon} min`;
+      const arrived = counts.slice(0, minute + 1).reduce((total, count) => total + count, 0);
+      byId('arrived').textContent = `${arrived} riders arrived so far`;
+      bars.forEach((bar, index) => bar.classList.toggle('elapsed', index <= minute));
+      for (const { policy, cursor, marks, live } of tracks) {
+        const boarded = policy.trips.filter(trip => trip.minute <= minute).reduce((total, trip) => total + trip.riders, 0);
+        live.textContent = `${boarded} boarded · ${arrived - boarded} waiting`;
+        cursor.style.left = position(minute, horizon);
+        for (const { minute: departure, mark } of marks) mark.classList.toggle('elapsed', departure <= minute);
+      }
+      showRoute(minute);
+    }
+
+    function pause() {
+      clearInterval(timer);
+      timer = undefined;
+      play.textContent = Number(slider.value) === horizon ? 'Replay' : 'Play';
+    }
+
+    play.addEventListener('click', () => {
+      if (timer !== undefined) {
+        pause();
+        return;
+      }
+      if (Number(slider.value) === horizon) show(0);
+      play.textContent = 'Pause';
+      timer = setInterval(() => {
+        show(Number(slider.value) + 1);
+        if (Number(slider.value) === horizon) pause();
+      }, 200);
+    });
+    slider.addEventListener('input', () => { pause(); show(Number(slider.value)); });
+    follow.addEventListener('change', () => showRoute(Number(slider.value)));
+    scenarioSelect.addEventListener('change', selectScenario);
+    selectScenario();
+  </script>
+</body>
+</html>

@@ -1,8 +1,20 @@
 import pytest
 
-from backend.mock_data import DEMO_DEPOT, generate_passengers
+from backend.mock_data import DEMO_DEPOT, generate_metro_burst, generate_passengers
 from backend.optimizer import Passenger, allocate_shuttle, haversine_km, nearest_neighbour_route
 from backend.simulation import SimulationConfig, simulate
+
+
+def test_metro_burst_changes_arrivals_but_keeps_the_same_riders_and_destinations():
+    baseline = generate_passengers()
+    burst = generate_metro_burst()
+
+    assert burst == generate_metro_burst()
+    assert [(p.id, p.coordinates, p.cluster_id) for p in burst] == [
+        (p.id, p.coordinates, p.cluster_id) for p in baseline
+    ]
+    assert sum(15 <= p.arrival_time < 20 for p in burst) == 48
+    assert all(0 <= p.arrival_time < 50 for p in burst)
 
 
 def rider(id, arrival=0, cluster=0, longitude=0):

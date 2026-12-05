@@ -72,6 +72,16 @@ ML tests are intentionally marked as pending until that module is implemented.
 
 ## Shuttle optimization demo
 
+Generate the offline browser replay from the repository root, then open `demo/shuttle-dispatch.html`:
+
+```bash
+python -m backend.demo
+```
+
+Choose **Baseline** or **Metro arrival burst** and press **Play**. Both scenarios use the same 60 riders and destinations. In the burst preset, 48 riders arrive in minutes 15–19. The replay compares both policies on each passenger list and works offline after generation.
+
+For the original baseline summary in the terminal:
+
 ```bash
 python -m backend.mock_data
 ```

@@ -30,6 +30,7 @@ pnpm-debug.log*
 !.env.example
 
 # Editor and operating-system files
+/demo/shuttle-dispatch.html
 .DS_Store
 .vscode/.venv/
 __pycache__/
