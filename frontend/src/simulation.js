@@ -33,13 +33,19 @@ export function buildRequest(scenario) {
   const weather = { Clear: 1, Cloudy: 1.03, Rain: 1.15 }[scenario.weather]
   const event = { None: 1, Moderate: 1.2, High: 1.45 }[scenario.event]
   const factor = (peak ? 1 : 0.76) * (weekend ? 0.72 : 1) * weather * event
+  const station = stations[scenario.station]
 
   return {
     corridor: 'Pattanagere-Kengeri',
     simulation_duration_minutes: 60,
     fleet_size: Number(scenario.fleet),
     vehicle_capacity: Number(scenario.seats),
-    demand_points: stations[scenario.station].destinations.map(
+    hour_of_day: Number(scenario.time.split(':')[0]) + Number(scenario.time.split(':')[1]) / 60,
+    day_of_week: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(scenario.day),
+    rainfall_intensity: { Clear: 0, Cloudy: 0.5, Rain: 2 }[scenario.weather],
+    depot_latitude: station.position[0],
+    depot_longitude: station.position[1],
+    demand_points: station.destinations.map(
       ([stop_id, , latitude, longitude, count]) => ({
         stop_id, latitude, longitude, expected_passengers: Math.round(count * factor),
       }),
