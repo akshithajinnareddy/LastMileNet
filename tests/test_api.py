@@ -29,6 +29,8 @@ def test_optimize_splits_clusters_and_respects_requested_fleet(fleet, served, st
     assert [route["load"] for route in result["routes"]] == [12] * fleet
     assert result["summary"]["passengers_served"] == served
     assert result["summary"]["passengers_unserved"] == 60 - served
+    assert result["summary"]["served"] == served
+    assert result["summary"]["unserved"] == 60 - served
     assert result["summary"]["total_passengers"] == 60
     assert sum(cluster["passengers"] for cluster in result["clusters"]) == 60
     if original_demand:
@@ -57,6 +59,27 @@ def test_invalid_fleet_parameters_and_station_are_rejected():
     client = TestClient(app)
     for payload in ({"max_shuttles": 0}, {"shuttle_capacity": -1}, {"station": "unknown"}):
         assert client.post("/optimize", json=payload).status_code == 422
+
+
+def test_scenario_only_simulation_request_uses_clustered_demand():
+    response = TestClient(app).post("/api/simulations", json={
+        "scenario": "normal", "max_shuttles": 3, "shuttle_capacity": 12,
+    })
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "partial"
+    assert result["summary"]["total_demand"] == 60
+    assert result["summary"]["passengers_served"] == 36
+    assert result["summary"]["passengers_unserved"] == 24
+    assert [route["passenger_count"] for route in result["routes"]] == [12, 12, 12]
+    assert all(route["stop_ids"] for route in result["routes"])
+
+
+def test_invalid_dashboard_demand_is_not_accepted_as_a_scenario_request():
+    response = TestClient(app).post("/api/simulations", json={"demand_points": []})
+
+    assert response.status_code == 422
 
 
 def test_solver_timeout_reports_every_passenger_as_unserved(monkeypatch):

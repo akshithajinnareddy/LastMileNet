@@ -63,7 +63,9 @@ The response contains a UTC timestamp. Routes start and end at the selected stat
 
 Status is `completed` when all demand is allocated and `partial` when some riders exceed fleet capacity. The API reports `infeasible`, `solver_timeout`, or `solver_failed` when it cannot produce a plan. `passengers_served` counts assigned riders. Served plus unserved always equals total demand.
 
-`POST /optimize` retains its existing `scenario`, `clusters`, `routes`, and `summary` fields and adds `status` and served/unserved counts. It accepts `station`, `max_shuttles`, and `shuttle_capacity`. If `max_shuttles` is omitted, the scenario's fleet default applies. This endpoint uses the mock passenger generator and DBSCAN.
+`POST /optimize` accepts `station`, `max_shuttles`, and `shuttle_capacity`. If `max_shuttles` is omitted, the scenario's fleet default applies. This endpoint uses the mock passenger generator and DBSCAN, and the summary exposes both `served`/`unserved` and `passengers_served`/`passengers_unserved` with matching counts.
+
+`POST /api/simulations` also accepts the scenario-based fields used by older clients. This form uses the same mock passenger generator and DBSCAN as `/optimize`, with a default shuttle capacity of 20.
 
 ## Validation errors
 

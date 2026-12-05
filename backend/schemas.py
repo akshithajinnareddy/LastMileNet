@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Station = Literal["pattanagere-metro", "kengeri-metro"]
 Status = Literal["completed", "partial", "infeasible", "solver_timeout", "solver_failed"]
@@ -38,6 +38,8 @@ class OptimizeSummary(BaseModel):
     total_passengers: int
     passengers_served: int
     passengers_unserved: int
+    served: int
+    unserved: int
     traffic_multiplier: float
 
 
@@ -66,6 +68,11 @@ class SimulationRequest(BaseModel):
     fleet_size: int = Field(default=5, ge=1, le=100)
     vehicle_capacity: int = Field(default=12, ge=1, le=100)
     demand_points: list[DemandPoint] = Field(min_length=1, max_length=100)
+
+
+class LegacySimulationRequest(OptimizeRequest):
+    model_config = ConfigDict(extra="forbid")
+    shuttle_capacity: int = Field(default=20, ge=1, le=100)
 
 
 class SimulationSummary(BaseModel):

@@ -26,14 +26,19 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/optimize", response_model=schemas.OptimizeResponse)
-def optimize(req: schemas.OptimizeRequest):
+def _plan_clustered_requests(req: schemas.OptimizeRequest):
     config = get_scenario(req.scenario)
     passengers = generate_mock_requests(count=60)
     clusters = cluster_requests(passengers)
     fleet_size = req.max_shuttles if req.max_shuttles is not None else config["max_shuttles"]
     plan = plan_routes(clusters, fleet_size, req.shuttle_capacity, config["traffic_multiplier"],
                        schemas.STATION_COORDINATES[req.station])
+    return clusters, len(passengers), plan, config["traffic_multiplier"]
+
+
+@app.post("/optimize", response_model=schemas.OptimizeResponse)
+def optimize(req: schemas.OptimizeRequest):
+    clusters, total, plan, traffic_multiplier = _plan_clustered_requests(req)
     served = sum(route["load"] for route in plan.routes)
     return {
         "scenario": req.scenario,
@@ -42,24 +47,29 @@ def optimize(req: schemas.OptimizeRequest):
         "routes": plan.routes,
         "summary": {
             "shuttles_used": len(plan.routes),
-            "total_passengers": len(passengers),
+            "total_passengers": total,
             "passengers_served": served,
-            "passengers_unserved": len(passengers) - served,
-            "traffic_multiplier": config["traffic_multiplier"],
+            "passengers_unserved": total - served,
+            "served": served,
+            "unserved": total - served,
+            "traffic_multiplier": traffic_multiplier,
         },
     }
 
 
 @app.post("/api/simulations", response_model=schemas.SimulationResponse)
-def run_simulation(req: schemas.SimulationRequest):
+def run_simulation(req: schemas.SimulationRequest | schemas.LegacySimulationRequest):
     depot = schemas.STATION_COORDINATES[req.station]
-    demand = [{
-        "cluster_id": point.stop_id,
-        "center": (point.latitude, point.longitude),
-        "passengers": point.expected_passengers,
-    } for point in req.demand_points]
-    plan = plan_routes(demand, req.fleet_size, req.vehicle_capacity, 1.0, depot)
-    total = sum(point.expected_passengers for point in req.demand_points)
+    if isinstance(req, schemas.LegacySimulationRequest):
+        _, total, plan, _ = _plan_clustered_requests(req)
+    else:
+        demand = [{
+            "cluster_id": point.stop_id,
+            "center": (point.latitude, point.longitude),
+            "passengers": point.expected_passengers,
+        } for point in req.demand_points]
+        plan = plan_routes(demand, req.fleet_size, req.vehicle_capacity, 1.0, depot)
+        total = sum(point.expected_passengers for point in req.demand_points)
     served = sum(route["load"] for route in plan.routes)
     return {
         "simulation_id": str(uuid4()),

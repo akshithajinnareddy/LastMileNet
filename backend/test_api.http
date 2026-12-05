@@ -4,5 +4,16 @@ Content-Type: application/json
 {
   "scenario": "normal",
   "max_shuttles": 5,
-  "shuttle_capacity": 50
+  "shuttle_capacity": 12
+}
+
+###
+
+POST http://127.0.0.1:8000/api/simulations
+Content-Type: application/json
+
+{
+  "scenario": "peak",
+  "max_shuttles": 5,
+  "shuttle_capacity": 20
 }
