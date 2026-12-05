@@ -21,15 +21,16 @@ def health():
 
 @app.post("/optimize", response_model=OptimizeResponse)
 def optimize(req: OptimizeRequest):
+    # 1. Get scenario config (normal/peak/rainfall)
     config = get_scenario(req.scenario)
     
-    # Generate 60 passengers
+    # 2. Generate 60 passengers (using the function from mock_data.py)
     passengers = generate_mock_requests(count=60)
     
-    # Run DBSCAN
+    # 3. Run DBSCAN to group passengers into clusters
     clusters = cluster_requests(passengers)
     
-    # Run OR-Tools
+    # 4. Run OR-Tools to generate routes
     routes = solve_routes(
         clusters=clusters, 
         num_vehicles=config["max_shuttles"], 
@@ -37,6 +38,7 @@ def optimize(req: OptimizeRequest):
         traffic_multiplier=config["traffic_multiplier"]
     )
     
+    # 5. Return the response
     return {
         "scenario": req.scenario,
         "clusters": clusters,

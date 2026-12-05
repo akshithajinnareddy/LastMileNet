@@ -1,13 +1,8 @@
 """Deterministic synthetic passengers for developing the shuttle simulator."""
 from random import Random
 
-# We define the depot and 3 cluster centers around Pattanagere/Kengeri
 DEMO_DEPOT = (12.9197, 77.4992)
-CLUSTER_CENTERS = (
-    (12.9197, 77.4992), # Pattanagere
-    (12.9080, 77.5102), # Kengeri Metro
-    (12.9250, 77.5050)  # Mid-point
-)
+CLUSTER_CENTERS = ((12.925, 77.500), (12.935, 77.510), (12.911, 77.487))
 
 def generate_mock_requests(count: int = 60, seed: int = 42) -> list[dict]:
     """Generates a list of dictionaries that match our Pydantic PassengerRequest schema."""
